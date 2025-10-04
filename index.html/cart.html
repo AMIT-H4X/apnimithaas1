@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Cart — Apni Mithaas</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link href="assets/bootstrap/css/bootstrap.min.css" rel="stylesheet">
+  <style>
+    body{background:#f6f7fb;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;}
+    .cart-wrap{max-width:980px;margin:80px auto;padding:24px;background:#fff;border-radius:12px;box-shadow:0 8px 30px rgba(11,27,46,0.06);}
+    .product-row{display:flex;align-items:center;justify-content:space-between;padding:.6rem 0;border-bottom:1px solid #f1f1f1}
+    .qty {display:flex;gap:.5rem;align-items:center;}
+    .btn-sm{padding:.25rem .6rem}
+  </style>
+</head>
+<body>
+  <!-- Copy your site's header here if you want consistent header -->
+  <div class="cart-wrap">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+      <h4 class="mb-0">Your Shopping Cart</h4>
+      <div><a href="login.html" class="btn btn-outline-primary btn-sm">Manage Account</a></div>
+    </div>
+
+    <div id="cartList">
+      <!-- items will be inserted here -->
+      <p class="text-muted">Loading cart…</p>
+    </div>
+
+    <div class="mt-3 d-flex justify-content-between align-items-center">
+      <h5>Total: Rs. <span id="cartTotal">0</span></h5>
+      <div>
+        <button id="checkoutBtn" class="btn btn-success">Checkout</button>
+      </div>
+    </div>
+
+    <hr>
+    <div>
+      <h6>Order history</h6>
+      <div id="orderHistory" class="small text-muted"></div>
+    </div>
+  </div>
+
+  <script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+  import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+  import { getFirestore, doc, getDoc, updateDoc, setDoc, collection, addDoc, getDocs, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+  // ← PASTE FIREBASE CONFIG HERE
+  const firebaseConfig = { apiKey: "AIzaSyBM5CM0FRiGpBFEVe_7HiPp61Aq-6mDP-4", authDomain: "apnimithaas-fad29.firebaseapp.com", projectId: "apnimithaas-fad29", storageBucket: "apnimithaas-fad29.appspot.com", messagingSenderId: "727176732999", appId: "1:727176732999:web:d66b5f4e93cac74a9aec62" };
+
+  const app = initializeApp(firebaseConfig);
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+
+  const cartList = document.getElementById('cartList');
+  const cartTotalEl = document.getElementById('cartTotal');
+  const orderHistory = document.getElementById('orderHistory');
+
+  let uid = null;
+
+  async function renderCartForUser(userId){
+    uid = userId;
+    const cartRef = doc(db, 'carts', uid);
+    const snap = await getDoc(cartRef);
+    const items = (snap.exists() && snap.data().items) ? snap.data().items : [];
+    if(items.length === 0){
+      cartList.innerHTML = '<p class="text-muted">Your cart is empty.</p>';
+      cartTotalEl.innerText = '0';
+      return;
+    }
+    let total = 0;
+    cartList.innerHTML = '';
+    items.forEach((it, idx) => {
+      total += it.price * it.qty;
+      const row = document.createElement('div');
+      row.className = 'product-row';
+      row.innerHTML = `
+        <div>
+          <strong>${it.name}</strong><div class="small text-muted">Rs. ${it.price} each</div>
+        </div>
+        <div class="text-end">
+          <div class="qty">
+            <button data-idx="${idx}" class="btn btn-light btn-sm dec">−</button>
+            <span class="mx-2">${it.qty}</span>
+            <button data-idx="${idx}" class="btn btn-light btn-sm inc">+</button>
+          </div>
+          <div class="small mt-1">Rs. ${it.price * it.qty}</div>
+          <div class="mt-1"><button data-idx="${idx}" class="btn btn-link btn-sm text-danger remove">Remove</button></div>
+        </div>
+      `;
+      cartList.appendChild(row);
+    });
+    cartTotalEl.innerText = total;
+    // attach events
+    cartList.querySelectorAll('.inc').forEach(b=>b.addEventListener('click', onInc));
+    cartList.querySelectorAll('.dec').forEach(b=>b.addEventListener('click', onDec));
+    cartList.querySelectorAll('.remove').forEach(b=>b.addEventListener('click', onRemove));
+  }
+
+  async function onInc(e){
+    const idx = Number(e.currentTarget.dataset.idx);
+    const cartRef = doc(db, 'carts', uid);
+    const snap = await getDoc(cartRef);
+    const items = snap.data().items || [];
+    items[idx].qty++;
+    await updateDoc(cartRef, { items });
+    renderCartForUser(uid);
+  }
+  async function onDec(e){
+    const idx = Number(e.currentTarget.dataset.idx);
+    const cartRef = doc(db, 'carts', uid);
+    const snap = await getDoc(cartRef);
+    const items = snap.data().items || [];
+    if(items[idx].qty > 1) items[idx].qty--;
+    else items.splice(idx,1);
+    await updateDoc(cartRef, { items });
+    renderCartForUser(uid);
+  }
+  async function onRemove(e){
+    const idx = Number(e.currentTarget.dataset.idx);
+    const cartRef = doc(db, 'carts', uid);
+    const snap = await getDoc(cartRef);
+    const items = snap.data().items || [];
+    items.splice(idx,1);
+    await updateDoc(cartRef, { items });
+    renderCartForUser(uid);
+  }
+
+  // Checkout stub: creates an order doc (replace with real payments later)
+  document.getElementById('checkoutBtn').addEventListener('click', async () => {
+    if(!uid){ alert('Please login first'); return; }
+    const cartRef = doc(db,'carts',uid);
+    const snap = await getDoc(cartRef);
+    const items = (snap.exists() && snap.data().items) ? snap.data().items : [];
+    if(items.length === 0){ alert('Cart empty'); return; }
+    // Create order
+    const order = { userId: uid, items, total: items.reduce((s,i)=>s+i.price*i.qty,0), createdAt: new Date().toISOString(), status: 'pending' };
+    await addDoc(collection(db,'orders'), order);
+    // Clear cart
+    await updateDoc(cartRef, { items: [] });
+    alert('Order created (demo). Implement payment integration for production.');
+    renderCartForUser(uid);
+    loadOrderHistory(uid);
+  });
+
+  async function loadOrderHistory(userId){
+    // simple fetch (in production use queries with indexes)
+    const q = query(collection(db,'orders'), orderBy('createdAt','desc'));
+    const snapshot = await getDocs(q);
+    const rows = [];
+    snapshot.forEach(docu => {
+      const d = docu.data();
+      if(d.userId === userId) rows.push(d);
+    });
+    if(rows.length === 0) orderHistory.innerText = 'No orders yet';
+    else orderHistory.innerHTML = rows.map(r=>`<div>Order on ${r.createdAt} — Rs. ${r.total} — <em>${r.status}</em></div>`).join('');
+  }
+
+  onAuthStateChanged(auth, user => {
+    if(user){
+      renderCartForUser(user.uid);
+      loadOrderHistory(user.uid);
+    } else {
+      cartList.innerHTML = '<p class="text-muted">Please login to see your cart.</p><p><a href="login.html" class="btn btn-primary btn-sm">Login</a></p>';
+      cartTotalEl.innerText = '0';
+      orderHistory.innerText = '';
+    }
+  });
+  </script>
+</body>
+</html>
